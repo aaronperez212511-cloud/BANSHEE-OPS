@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─────────────────────────────────────────────────────────
+    // Dispositivos BANSHEE registrados
+    // ─────────────────────────────────────────────────────────
+    match /devices/{userId} {
+      // El usuario solo puede leer y modificar su propio registro
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      // El backend (Admin SDK) siempre tiene acceso completo
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // Sismos procesados — solo el backend puede escribir
+    // ─────────────────────────────────────────────────────────
+    match /processed_earthquakes/{earthquakeId} {
+      allow read: if request.auth != null;
+      allow write: if false; // Solo Admin SDK (Cloud Functions)
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // Alertas enviadas — auditoría, solo lectura para usuarios
+    // ─────────────────────────────────────────────────────────
+    match /sent_alerts/{alertId} {
+      allow read: if request.auth != null &&
+                     resource.data.deviceId == request.auth.uid;
+      allow write: if false; // Solo Admin SDK
+    }
+  }
+}

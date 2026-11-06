@@ -1,0 +1,31 @@
+{
+  "name": "banshee-ops-functions",
+  "version": "0.1.0",
+  "description": "BANSHEE-OPS — Agente backend de monitoreo sísmico y alertas FCM",
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions",
+    "lint": "eslint --ext .ts src/"
+  },
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "@turf/turf": "^7.1.0",
+    "firebase-admin": "^13.0.1",
+    "firebase-functions": "^6.1.1",
+    "node-fetch": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@types/node-fetch": "^2.6.12",
+    "@typescript-eslint/eslint-plugin": "^8.17.0",
+    "@typescript-eslint/parser": "^8.17.0",
+    "eslint": "^9.16.0",
+    "firebase-functions-test": "^3.3.0",
+    "typescript": "^5.7.2"
+  }
+}
