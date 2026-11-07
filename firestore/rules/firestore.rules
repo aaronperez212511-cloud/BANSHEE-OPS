@@ -28,5 +28,22 @@ service cloud.firestore {
                      resource.data.deviceId == request.auth.uid;
       allow write: if false; // Solo Admin SDK
     }
+
+    // ─────────────────────────────────────────────────────────
+    // Víctimas detectadas — mapa compartido entre rescatistas
+    // Cualquier rescatista autenticado puede reportar víctimas y
+    // ver/actualizar el estado del rescate (coordinación en campo)
+    // ─────────────────────────────────────────────────────────
+    match /detected_victims/{victimId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+                    && request.resource.data.keys().hasAll(['priority', 'location', 'detectedAt', 'status'])
+                    && request.resource.data.status == 'LOCATED';
+      // Solo se puede actualizar el campo de estado del rescate
+      allow update: if request.auth != null
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                    && request.resource.data.status in ['LOCATED', 'RESCUING', 'RESCUED'];
+      allow delete: if false;
+    }
   }
 }
