@@ -12,4 +12,5 @@ admin.initializeApp();
 
 // Exportar Cloud Functions
 export { pollUsgsFeed } from "./usgs/usgsPoller";
+export { simulateEarthquake } from "./usgs/simulateEarthquake";
 export { registerDevice, updateDeviceToken } from "./fcm/deviceRegistry";
