@@ -25,6 +25,14 @@ import { processEarthquake } from "../fcm/alertDispatcher";
  */
 const demoTokenSecret = defineSecret("BANSHEE_DEMO_TOKEN");
 
+/** Largo máximo de `place`: viaja en cada mensaje FCM y en Firestore. */
+const MAX_PLACE_LENGTH = 120;
+
+/** true si v es un número finito dentro de [lo, hi]. */
+function isNumberIn(v: unknown, lo: number, hi: number): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+}
+
 export const simulateEarthquake = functions.https.onCall(
   { region: "us-central1", secrets: [demoTokenSecret] },
   async (request) => {
@@ -36,21 +44,12 @@ export const simulateEarthquake = functions.https.onCall(
       );
     }
 
-    const {
-      magnitude = 6.8,
-      depth = 10.0,
-      lat,
-      lon,
-      place = "Evento simulado — Demo BANSHEE",
-      demoToken,
-    } = request.data as {
-      magnitude?: number;
-      depth?: number;
-      lat: number;
-      lon: number;
-      place?: string;
-      demoToken?: string;
-    };
+    // request.data llega del cliente: se trata como desconocido hasta validarlo
+    const d = (request.data ?? {}) as Record<string, unknown>;
+    const magnitude = d.magnitude ?? 6.8;
+    const depth = d.depth ?? 10.0;
+    const place = d.place ?? "Evento simulado — Demo BANSHEE";
+    const { lat, lon, demoToken } = d;
 
     // Validar token de demostración contra Secret Manager. Sin secreto
     // configurado se rechaza todo: nunca se acepta un valor asumido.
@@ -62,10 +61,17 @@ export const simulateEarthquake = functions.https.onCall(
       );
     }
 
-    if (typeof lat !== "number" || typeof lon !== "number") {
+    // Todo se valida ANTES de processEarthquake: con un dato inválido no debe
+    // salir ninguna alerta FCM (antes, lat=200 enviaba alertas y luego fallaba
+    // al crear el GeoPoint). Rangos: magnitud 0-10, profundidad 0-700 km
+    // (los sismos más profundos registrados rondan 700 km).
+    if (!isNumberIn(lat, -90, 90) || !isNumberIn(lon, -180, 180) ||
+        !isNumberIn(magnitude, 0, 10) || !isNumberIn(depth, 0, 700) ||
+        typeof place !== "string" || place.length === 0 || place.length > MAX_PLACE_LENGTH) {
       throw new functions.https.HttpsError(
         "invalid-argument",
-        "Se requieren lat y lon para el epicentro simulado"
+        "Parámetros del sismo simulado inválidos: lat [-90,90], lon [-180,180], " +
+        `magnitude [0,10], depth [0,700] km, place texto de 1-${MAX_PLACE_LENGTH} caracteres`
       );
     }
 
