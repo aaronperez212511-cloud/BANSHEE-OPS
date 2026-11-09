@@ -123,11 +123,14 @@ export async function processEarthquake(
     `AlertDispatcher: ${successCount} alertas enviadas, ${failureCount} fallidas`
   );
 
-  // 5. Registrar alertas enviadas en Firestore para auditoría
-  const batch = db.batch();
-  for (const alert of alerts) {
-    const alertRef = db.collection("sent_alerts").doc();
-    batch.set(alertRef, alert);
+  // 5. Registrar alertas enviadas en Firestore para auditoría.
+  // Un batch de Firestore acepta como máximo 500 escrituras: se parte en lotes
+  // del mismo tamaño que el envío FCM.
+  for (let i = 0; i < alerts.length; i += BATCH_SIZE) {
+    const batch = db.batch();
+    for (const alert of alerts.slice(i, i + BATCH_SIZE)) {
+      batch.set(db.collection("sent_alerts").doc(), alert);
+    }
+    await batch.commit();
   }
-  await batch.commit();
 }
