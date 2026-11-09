@@ -42,10 +42,14 @@ service cloud.firestore {
       allow create: if request.auth != null
                     && request.resource.data.keys().hasAll(['priority', 'location', 'detectedAt', 'status'])
                     && request.resource.data.status == 'LOCATED';
-      // Solo se puede actualizar el campo de estado del rescate
+      // Solo se puede actualizar el campo de estado del rescate, y solo hacia
+      // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos, para que
+      // nadie esconda una víctima marcándola RESCUED ni reabra una ya rescatada.
+      // (Igual que RescuerViewModel.advanceVictimStatus en la app.)
       allow update: if request.auth != null
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-                    && request.resource.data.status in ['LOCATED', 'RESCUING', 'RESCUED'];
+                    && ((resource.data.status == 'LOCATED'  && request.resource.data.status == 'RESCUING')
+                     || (resource.data.status == 'RESCUING' && request.resource.data.status == 'RESCUED'));
       allow delete: if false;
     }
   }
