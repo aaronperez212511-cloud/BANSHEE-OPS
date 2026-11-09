@@ -1,6 +1,7 @@
 import * as functions from "firebase-functions/v2";
 import { defineSecret } from "firebase-functions/params";
 import * as admin from "firebase-admin";
+import { createHash, timingSafeEqual } from "crypto";
 import { UsgsEarthquakeFeature } from "../model/types";
 import { processEarthquake } from "../fcm/alertDispatcher";
 
@@ -28,6 +29,18 @@ const demoTokenSecret = defineSecret("BANSHEE_DEMO_TOKEN");
 /** Largo máximo de `place`: viaja en cada mensaje FCM y en Firestore. */
 const MAX_PLACE_LENGTH = 120;
 
+/**
+ * Compara el token recibido con el esperado en tiempo constante.
+ * Con `!==` el tiempo de respuesta depende de cuántos caracteres coinciden,
+ * y eso deja adivinar el token carácter por carácter. Se comparan los
+ * SHA-256 de ambos: tienen siempre 32 bytes, así que tampoco se filtra el largo.
+ */
+function tokensMatch(received: string, expected: string): boolean {
+  const a = createHash("sha256").update(received, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+
 /** true si v es un número finito dentro de [lo, hi]. */
 function isNumberIn(v: unknown, lo: number, hi: number): v is number {
   return typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
@@ -54,7 +67,8 @@ export const simulateEarthquake = functions.https.onCall(
     // Validar token de demostración contra Secret Manager. Sin secreto
     // configurado se rechaza todo: nunca se acepta un valor asumido.
     const expectedToken = demoTokenSecret.value();
-    if (!expectedToken || demoToken !== expectedToken) {
+    if (!expectedToken || typeof demoToken !== "string" ||
+        !tokensMatch(demoToken, expectedToken)) {
       throw new functions.https.HttpsError(
         "permission-denied",
         "Token de demostración inválido"
