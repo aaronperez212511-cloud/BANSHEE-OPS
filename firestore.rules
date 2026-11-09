@@ -38,10 +38,40 @@ service cloud.firestore {
     // ver/actualizar el estado del rescate (coordinación en campo)
     // ─────────────────────────────────────────────────────────
     match /detected_victims/{victimId} {
+      // Víctima nueva válida: solo campos conocidos, los obligatorios presentes,
+      // y cada campo opcional con su tipo si viene. priorityCode debe coincidir
+      // con priority (mismos códigos que TriagePriority en la app), porque el
+      // mapa ordena por priorityCode.
+      function isValidNewVictim(v) {
+        return v.keys().hasOnly(['priority', 'priorityCode', 'conscious', 'breathing',
+                                 'chestPain', 'canMove', 'othersNearby', 'location',
+                                 'signalSnrDb', 'earthquakeId', 'detectedAt', 'status',
+                                 'reportedBy'])
+            && v.keys().hasAll(['priority', 'priorityCode', 'location', 'detectedAt',
+                                'status', 'reportedBy'])
+            && v.reportedBy == request.auth.uid
+            && v.priority in ['GREEN', 'YELLOW', 'RED', 'BLACK']
+            && v.priorityCode == {'GREEN': 0, 'YELLOW': 1, 'RED': 2, 'BLACK': 3}[v.priority]
+            && v.location is latlng
+            && v.detectedAt is timestamp
+            && v.status == 'LOCATED'
+            && v.get('conscious', false) is bool
+            && v.get('breathing', false) is bool
+            && v.get('chestPain', false) is bool
+            && v.get('canMove', false) is bool
+            && v.get('othersNearby', false) is bool
+            && v.get('signalSnrDb', 0.0) is number
+            && v.get('earthquakeId', '') is string
+            && v.get('earthquakeId', '').size() <= 128;
+      }
+
       allow read: if request.auth != null;
-      allow create: if request.auth != null
-                    && request.resource.data.keys().hasAll(['priority', 'location', 'detectedAt', 'status'])
-                    && request.resource.data.status == 'LOCATED';
+      // Crear: solo los campos que manda VictimSyncRepository.reportVictim, con
+      // su tipo, y firmado por quien reporta (reportedBy == uid). Así no se
+      // pueden meter víctimas con campos o tipos arbitrarios ni a nombre de otro.
+      // ORDEN DE DESPLIEGUE: la app debe mandar `reportedBy` ANTES de desplegar
+      // esta regla; si no, la app actual ya no puede reportar víctimas.
+      allow create: if request.auth != null && isValidNewVictim(request.resource.data);
       // Solo se puede actualizar el campo de estado del rescate, y solo hacia
       // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos, para que
       // nadie esconda una víctima marcándola RESCUED ni reabra una ya rescatada.
