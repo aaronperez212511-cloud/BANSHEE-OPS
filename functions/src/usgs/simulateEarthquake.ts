@@ -1,4 +1,5 @@
 import * as functions from "firebase-functions/v2";
+import { defineSecret } from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import { UsgsEarthquakeFeature } from "../model/types";
 import { processEarthquake } from "../fcm/alertDispatcher";
@@ -17,10 +18,15 @@ import { processEarthquake } from "../fcm/alertDispatcher";
  * idéntico al que produce el feed real y lo pasa por el mismo código. La única
  * diferencia es el origen del evento (inyectado vs. feed USGS).
  *
- * Protegida por un token de demostración para evitar abuso.
+ * Protegida por un token de demostración para evitar abuso. El token vive SOLO
+ * en Secret Manager (BANSHEE_DEMO_TOKEN); el código nunca lleva un valor por
+ * defecto, porque el repo será público y un token visible permitiría a
+ * cualquiera enviar alertas sísmicas falsas a teléfonos reales.
  */
+const demoTokenSecret = defineSecret("BANSHEE_DEMO_TOKEN");
+
 export const simulateEarthquake = functions.https.onCall(
-  { region: "us-central1" },
+  { region: "us-central1", secrets: [demoTokenSecret] },
   async (request) => {
     // Verificar autenticación
     if (!request.auth) {
@@ -46,9 +52,10 @@ export const simulateEarthquake = functions.https.onCall(
       demoToken?: string;
     };
 
-    // Validar token de demostración (configurable como variable de entorno)
-    const expectedToken = process.env.BANSHEE_DEMO_TOKEN || "banshee-demo-2026";
-    if (demoToken !== expectedToken) {
+    // Validar token de demostración contra Secret Manager. Sin secreto
+    // configurado se rechaza todo: nunca se acepta un valor asumido.
+    const expectedToken = demoTokenSecret.value();
+    if (!expectedToken || demoToken !== expectedToken) {
       throw new functions.https.HttpsError(
         "permission-denied",
         "Token de demostración inválido"
