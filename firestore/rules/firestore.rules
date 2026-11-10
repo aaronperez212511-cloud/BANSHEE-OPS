@@ -9,10 +9,15 @@ service cloud.firestore {
     match /devices/{userId} {
       // El usuario solo puede leer su propio registro
       allow read: if request.auth != null && request.auth.uid == userId;
-      // Solo se escribe por registerDevice / updateDeviceToken (Admin SDK),
-      // que validan cada campo. Una escritura directa permitiría campos
+      // Crear y borrar: solo el backend (Admin SDK). registerDevice /
+      // updateDeviceToken validan cada campo. Una escritura directa permitiría campos
       // arbitrarios (p. ej. polygonGeoJson o un alertRadiusKm sin límite).
-      allow write: if false;
+      allow create, delete: if false;
+      // Única escritura del dueño: apagar sus alertas (active = false). Así quien
+      // se da de baja deja de recibir alertas FCM, y no puede tocar otro campo.
+      allow update: if request.auth != null && request.auth.uid == userId
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                    && request.resource.data.active == false;
     }
 
     // ─────────────────────────────────────────────────────────
