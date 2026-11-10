@@ -124,13 +124,19 @@ export async function processEarthquake(
   );
 
   // 5. Registrar alertas enviadas en Firestore para auditoría.
-  // Un batch de Firestore acepta como máximo 500 escrituras: se parte en lotes
-  // del mismo tamaño que el envío FCM.
-  for (let i = 0; i < alerts.length; i += BATCH_SIZE) {
-    const batch = db.batch();
-    for (const alert of alerts.slice(i, i + BATCH_SIZE)) {
-      batch.set(db.collection("sent_alerts").doc(), alert);
-    }
-    await batch.commit();
+  // Firestore ya no limita un commit a 500 escrituras; el límite es el tamaño
+  // de la petición (10 MiB, https://firebase.google.com/docs/firestore/quotas).
+  // Las filas de auditoría no necesitan ser atómicas: BulkWriter reintenta cada
+  // escritura por separado. Una fila que falla se registra en el log y no se
+  // lanza el error, para que un reintento del evento no reenvíe alertas.
+  const writer = db.bulkWriter();
+  for (const alert of alerts) {
+    writer.set(db.collection("sent_alerts").doc(), alert).catch((err) => {
+      functions.logger.error(
+        `AlertDispatcher: no se guardó sent_alerts de ${alert.deviceId}: ${err.message}`
+      );
+    });
   }
+  // close() espera todas las escrituras y nunca rechaza (cada error va a su catch)
+  await writer.close();
 }
