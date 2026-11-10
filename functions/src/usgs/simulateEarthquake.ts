@@ -1,5 +1,7 @@
 import * as functions from "firebase-functions/v2";
+import { defineSecret } from "firebase-functions/params";
 import * as admin from "firebase-admin";
+import { createHash, timingSafeEqual } from "crypto";
 import { UsgsEarthquakeFeature } from "../model/types";
 import { processEarthquake } from "../fcm/alertDispatcher";
 
@@ -17,10 +19,35 @@ import { processEarthquake } from "../fcm/alertDispatcher";
  * idéntico al que produce el feed real y lo pasa por el mismo código. La única
  * diferencia es el origen del evento (inyectado vs. feed USGS).
  *
- * Protegida por un token de demostración para evitar abuso.
+ * Protegida por un token de demostración para evitar abuso. El token vive SOLO
+ * en Secret Manager (BANSHEE_DEMO_TOKEN); el código nunca lleva un valor por
+ * defecto, porque el repo será público y un token visible permitiría a
+ * cualquiera enviar alertas sísmicas falsas a teléfonos reales.
  */
+const demoTokenSecret = defineSecret("BANSHEE_DEMO_TOKEN");
+
+/** Largo máximo de `place`: viaja en cada mensaje FCM y en Firestore. */
+const MAX_PLACE_LENGTH = 120;
+
+/**
+ * Compara el token recibido con el esperado en tiempo constante.
+ * Con `!==` el tiempo de respuesta depende de cuántos caracteres coinciden,
+ * y eso deja adivinar el token carácter por carácter. Se comparan los
+ * SHA-256 de ambos: tienen siempre 32 bytes, así que tampoco se filtra el largo.
+ */
+function tokensMatch(received: string, expected: string): boolean {
+  const a = createHash("sha256").update(received, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
+
+/** true si v es un número finito dentro de [lo, hi]. */
+function isNumberIn(v: unknown, lo: number, hi: number): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+}
+
 export const simulateEarthquake = functions.https.onCall(
-  { region: "us-central1" },
+  { region: "us-central1", secrets: [demoTokenSecret] },
   async (request) => {
     // Verificar autenticación
     if (!request.auth) {
@@ -30,35 +57,35 @@ export const simulateEarthquake = functions.https.onCall(
       );
     }
 
-    const {
-      magnitude = 6.8,
-      depth = 10.0,
-      lat,
-      lon,
-      place = "Evento simulado — Demo BANSHEE",
-      demoToken,
-    } = request.data as {
-      magnitude?: number;
-      depth?: number;
-      lat: number;
-      lon: number;
-      place?: string;
-      demoToken?: string;
-    };
+    // request.data llega del cliente: se trata como desconocido hasta validarlo
+    const d = (request.data ?? {}) as Record<string, unknown>;
+    const magnitude = d.magnitude ?? 6.8;
+    const depth = d.depth ?? 10.0;
+    const place = d.place ?? "Evento simulado — Demo BANSHEE";
+    const { lat, lon, demoToken } = d;
 
-    // Validar token de demostración (configurable como variable de entorno)
-    const expectedToken = process.env.BANSHEE_DEMO_TOKEN || "banshee-demo-2026";
-    if (demoToken !== expectedToken) {
+    // Validar token de demostración contra Secret Manager. Sin secreto
+    // configurado se rechaza todo: nunca se acepta un valor asumido.
+    const expectedToken = demoTokenSecret.value();
+    if (!expectedToken || typeof demoToken !== "string" ||
+        !tokensMatch(demoToken, expectedToken)) {
       throw new functions.https.HttpsError(
         "permission-denied",
         "Token de demostración inválido"
       );
     }
 
-    if (typeof lat !== "number" || typeof lon !== "number") {
+    // Todo se valida ANTES de processEarthquake: con un dato inválido no debe
+    // salir ninguna alerta FCM (antes, lat=200 enviaba alertas y luego fallaba
+    // al crear el GeoPoint). Rangos: magnitud 0-10, profundidad 0-700 km
+    // (los sismos más profundos registrados rondan 700 km).
+    if (!isNumberIn(lat, -90, 90) || !isNumberIn(lon, -180, 180) ||
+        !isNumberIn(magnitude, 0, 10) || !isNumberIn(depth, 0, 700) ||
+        typeof place !== "string" || place.length === 0 || place.length > MAX_PLACE_LENGTH) {
       throw new functions.https.HttpsError(
         "invalid-argument",
-        "Se requieren lat y lon para el epicentro simulado"
+        "Parámetros del sismo simulado inválidos: lat [-90,90], lon [-180,180], " +
+        `magnitude [0,10], depth [0,700] km, place texto de 1-${MAX_PLACE_LENGTH} caracteres`
       );
     }
 

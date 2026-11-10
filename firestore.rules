@@ -7,9 +7,17 @@ service cloud.firestore {
     // Dispositivos BANSHEE registrados
     // ─────────────────────────────────────────────────────────
     match /devices/{userId} {
-      // El usuario solo puede leer y modificar su propio registro
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      // El backend (Admin SDK) siempre tiene acceso completo
+      // El usuario solo puede leer su propio registro
+      allow read: if request.auth != null && request.auth.uid == userId;
+      // Crear y borrar: solo el backend (Admin SDK). registerDevice /
+      // updateDeviceToken validan cada campo. Una escritura directa permitiría campos
+      // arbitrarios (p. ej. polygonGeoJson o un alertRadiusKm sin límite).
+      allow create, delete: if false;
+      // Única escritura del dueño: apagar sus alertas (active = false). Así quien
+      // se da de baja deja de recibir alertas FCM, y no puede tocar otro campo.
+      allow update: if request.auth != null && request.auth.uid == userId
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                    && request.resource.data.active == false;
     }
 
     // ─────────────────────────────────────────────────────────
@@ -35,14 +43,61 @@ service cloud.firestore {
     // ver/actualizar el estado del rescate (coordinación en campo)
     // ─────────────────────────────────────────────────────────
     match /detected_victims/{victimId} {
+      // Víctima nueva válida: solo campos conocidos, los obligatorios presentes,
+      // y cada campo opcional con su tipo si viene. priorityCode debe coincidir
+      // con priority (mismos códigos que TriagePriority en la app), porque el
+      // mapa ordena por priorityCode. NO_RESPONSE (4) es el aviso "sin respuesta"
+      // de la baliza (D1, NoResponsePacket en la app): no es una prioridad de
+      // triaje y no lleva flags; el código 4 lo pone arriba al ordenar.
+      // stoppedResponding (D1b, opcional) = la víctima contestó antes y luego calló;
+      // solo vale con NO_RESPONSE.
+      function isValidNewVictim(v) {
+        return v.keys().hasOnly(['priority', 'priorityCode', 'conscious', 'breathing',
+                                 'chestPain', 'canMove', 'othersNearby', 'location',
+                                 'signalSnrDb', 'earthquakeId', 'detectedAt', 'status',
+                                 'reportedBy', 'stoppedResponding'])
+            && v.keys().hasAll(['priority', 'priorityCode', 'location', 'detectedAt',
+                                'status'])
+            // Transición: reportedBy es opcional porque las apps ya instaladas no lo
+            // mandan; si viene, debe ser el uid de quien escribe. Endurecer (volver a
+            // ponerlo en hasAll y quitar el `!('reportedBy' in v)`) cuando la versión
+            // mínima soportada de la app mande reportedBy.
+            && (!('reportedBy' in v) || v.reportedBy == request.auth.uid)
+            && v.priority in ['GREEN', 'YELLOW', 'RED', 'BLACK', 'NO_RESPONSE']
+            && v.priorityCode == {'GREEN': 0, 'YELLOW': 1, 'RED': 2, 'BLACK': 3, 'NO_RESPONSE': 4}[v.priority]
+            && v.location is latlng
+            && v.detectedAt is timestamp
+            && v.status == 'LOCATED'
+            && v.get('conscious', false) is bool
+            && v.get('breathing', false) is bool
+            && v.get('chestPain', false) is bool
+            && v.get('canMove', false) is bool
+            && v.get('othersNearby', false) is bool
+            && v.get('stoppedResponding', false) is bool
+            && (!('stoppedResponding' in v) || v.priority == 'NO_RESPONSE')
+            && v.get('signalSnrDb', 0.0) is number
+            && v.get('earthquakeId', '') is string
+            && v.get('earthquakeId', '').size() <= 128;
+      }
+
       allow read: if request.auth != null;
-      allow create: if request.auth != null
-                    && request.resource.data.keys().hasAll(['priority', 'location', 'detectedAt', 'status'])
-                    && request.resource.data.status == 'LOCATED';
-      // Solo se puede actualizar el campo de estado del rescate
+      // Crear: solo los campos que manda VictimSyncRepository.reportVictim, con
+      // su tipo. Si viene reportedBy, debe ser el uid de quien reporta: así no se
+      // pueden meter víctimas con campos o tipos arbitrarios ni a nombre de otro.
+      // Mientras reportedBy sea opcional (ver isValidNewVictim), una víctima sin
+      // reportedBy no dice quién la reportó.
+      allow create: if request.auth != null && isValidNewVictim(request.resource.data);
+      // Solo se puede actualizar el campo de estado del rescate, y solo hacia
+      // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos.
+      // (Igual que RescuerViewModel.advanceVictimStatus en la app.)
+      // OJO: esto solo impone el ORDEN, no QUIÉN cambia el estado. Cualquier
+      // usuario autenticado puede hacer las dos escrituras y dejar una víctima
+      // como RESCUED. Saber quién puede avanzarla depende de S1 (rol de
+      // rescatista), pendiente de decisión.
       allow update: if request.auth != null
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-                    && request.resource.data.status in ['LOCATED', 'RESCUING', 'RESCUED'];
+                    && ((resource.data.status == 'LOCATED'  && request.resource.data.status == 'RESCUING')
+                     || (resource.data.status == 'RESCUING' && request.resource.data.status == 'RESCUED'));
       allow delete: if false;
     }
   }
