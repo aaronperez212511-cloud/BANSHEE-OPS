@@ -48,8 +48,12 @@ service cloud.firestore {
                                  'signalSnrDb', 'earthquakeId', 'detectedAt', 'status',
                                  'reportedBy'])
             && v.keys().hasAll(['priority', 'priorityCode', 'location', 'detectedAt',
-                                'status', 'reportedBy'])
-            && v.reportedBy == request.auth.uid
+                                'status'])
+            // Transición: reportedBy es opcional porque las apps ya instaladas no lo
+            // mandan; si viene, debe ser el uid de quien escribe. Endurecer (volver a
+            // ponerlo en hasAll y quitar el `!('reportedBy' in v)`) cuando la versión
+            // mínima soportada de la app mande reportedBy.
+            && (!('reportedBy' in v) || v.reportedBy == request.auth.uid)
             && v.priority in ['GREEN', 'YELLOW', 'RED', 'BLACK']
             && v.priorityCode == {'GREEN': 0, 'YELLOW': 1, 'RED': 2, 'BLACK': 3}[v.priority]
             && v.location is latlng
@@ -67,10 +71,10 @@ service cloud.firestore {
 
       allow read: if request.auth != null;
       // Crear: solo los campos que manda VictimSyncRepository.reportVictim, con
-      // su tipo, y firmado por quien reporta (reportedBy == uid). Así no se
+      // su tipo. Si viene reportedBy, debe ser el uid de quien reporta: así no se
       // pueden meter víctimas con campos o tipos arbitrarios ni a nombre de otro.
-      // ORDEN DE DESPLIEGUE: la app debe mandar `reportedBy` ANTES de desplegar
-      // esta regla; si no, la app actual ya no puede reportar víctimas.
+      // Mientras reportedBy sea opcional (ver isValidNewVictim), una víctima sin
+      // reportedBy no dice quién la reportó.
       allow create: if request.auth != null && isValidNewVictim(request.resource.data);
       // Solo se puede actualizar el campo de estado del rescate, y solo hacia
       // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos, para que
