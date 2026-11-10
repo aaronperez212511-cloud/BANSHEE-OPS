@@ -123,6 +123,19 @@ describe('detected_victims: crear', () => {
     await assertFails(addDoc(victimsOf(ALICE), noResponseVictim({ priorityCode: 3 })));
   });
 
+  test('D1b: NO_RESPONSE con stoppedResponding = true, como la app: pasa', async () => {
+    await assertSucceeds(addDoc(victimsOf(ALICE), noResponseVictim({ stoppedResponding: true })));
+  });
+
+  test('D1b: stoppedResponding que no es bool: falla', async () => {
+    await assertFails(addDoc(victimsOf(ALICE), noResponseVictim({ stoppedResponding: 'yes' })));
+    await assertFails(addDoc(victimsOf(ALICE), noResponseVictim({ stoppedResponding: 1 })));
+  });
+
+  test('D1b: stoppedResponding en un triaje real: falla', async () => {
+    await assertFails(addDoc(victimsOf(ALICE), appVictim({ stoppedResponding: true })));
+  });
+
   test('reportedBy de otro usuario: falla', async () => {
     await assertFails(addDoc(victimsOf(ALICE), appVictim({ reportedBy: BOB })));
   });

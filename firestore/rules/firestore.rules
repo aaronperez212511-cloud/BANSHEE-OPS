@@ -49,11 +49,13 @@ service cloud.firestore {
       // mapa ordena por priorityCode. NO_RESPONSE (4) es el aviso "sin respuesta"
       // de la baliza (D1, NoResponsePacket en la app): no es una prioridad de
       // triaje y no lleva flags; el código 4 lo pone arriba al ordenar.
+      // stoppedResponding (D1b, opcional) = la víctima contestó antes y luego calló;
+      // solo vale con NO_RESPONSE.
       function isValidNewVictim(v) {
         return v.keys().hasOnly(['priority', 'priorityCode', 'conscious', 'breathing',
                                  'chestPain', 'canMove', 'othersNearby', 'location',
                                  'signalSnrDb', 'earthquakeId', 'detectedAt', 'status',
-                                 'reportedBy'])
+                                 'reportedBy', 'stoppedResponding'])
             && v.keys().hasAll(['priority', 'priorityCode', 'location', 'detectedAt',
                                 'status'])
             // Transición: reportedBy es opcional porque las apps ya instaladas no lo
@@ -71,6 +73,8 @@ service cloud.firestore {
             && v.get('chestPain', false) is bool
             && v.get('canMove', false) is bool
             && v.get('othersNearby', false) is bool
+            && v.get('stoppedResponding', false) is bool
+            && (!('stoppedResponding' in v) || v.priority == 'NO_RESPONSE')
             && v.get('signalSnrDb', 0.0) is number
             && v.get('earthquakeId', '') is string
             && v.get('earthquakeId', '').size() <= 128;
