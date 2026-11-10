@@ -46,7 +46,9 @@ service cloud.firestore {
       // Víctima nueva válida: solo campos conocidos, los obligatorios presentes,
       // y cada campo opcional con su tipo si viene. priorityCode debe coincidir
       // con priority (mismos códigos que TriagePriority en la app), porque el
-      // mapa ordena por priorityCode.
+      // mapa ordena por priorityCode. NO_RESPONSE (4) es el aviso "sin respuesta"
+      // de la baliza (D1, NoResponsePacket en la app): no es una prioridad de
+      // triaje y no lleva flags; el código 4 lo pone arriba al ordenar.
       function isValidNewVictim(v) {
         return v.keys().hasOnly(['priority', 'priorityCode', 'conscious', 'breathing',
                                  'chestPain', 'canMove', 'othersNearby', 'location',
@@ -59,8 +61,8 @@ service cloud.firestore {
             // ponerlo en hasAll y quitar el `!('reportedBy' in v)`) cuando la versión
             // mínima soportada de la app mande reportedBy.
             && (!('reportedBy' in v) || v.reportedBy == request.auth.uid)
-            && v.priority in ['GREEN', 'YELLOW', 'RED', 'BLACK']
-            && v.priorityCode == {'GREEN': 0, 'YELLOW': 1, 'RED': 2, 'BLACK': 3}[v.priority]
+            && v.priority in ['GREEN', 'YELLOW', 'RED', 'BLACK', 'NO_RESPONSE']
+            && v.priorityCode == {'GREEN': 0, 'YELLOW': 1, 'RED': 2, 'BLACK': 3, 'NO_RESPONSE': 4}[v.priority]
             && v.location is latlng
             && v.detectedAt is timestamp
             && v.status == 'LOCATED'
