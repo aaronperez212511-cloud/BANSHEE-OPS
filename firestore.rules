@@ -77,9 +77,12 @@ service cloud.firestore {
       // reportedBy no dice quién la reportó.
       allow create: if request.auth != null && isValidNewVictim(request.resource.data);
       // Solo se puede actualizar el campo de estado del rescate, y solo hacia
-      // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos, para que
-      // nadie esconda una víctima marcándola RESCUED ni reabra una ya rescatada.
+      // adelante: LOCATED → RESCUING → RESCUED. Sin saltos ni regresos.
       // (Igual que RescuerViewModel.advanceVictimStatus en la app.)
+      // OJO: esto solo impone el ORDEN, no QUIÉN cambia el estado. Cualquier
+      // usuario autenticado puede hacer las dos escrituras y dejar una víctima
+      // como RESCUED. Saber quién puede avanzarla depende de S1 (rol de
+      // rescatista), pendiente de decisión.
       allow update: if request.auth != null
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
                     && ((resource.data.status == 'LOCATED'  && request.resource.data.status == 'RESCUING')
